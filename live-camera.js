@@ -6,7 +6,7 @@ window.PRLiveCamera=(()=>{
   if(typeof HTMLDialogElement==='undefined'||!HTMLDialogElement.prototype.showModal)return Promise.reject(Error('Atualize o navegador para usar a captura pela câmera.'));
   active=true;
   return new Promise(resolve=>{
-   const dialog=document.createElement('dialog');dialog.className='live-camera';dialog.setAttribute('aria-labelledby','camera-title');dialog.innerHTML='<h2 id="camera-title">'+(person?'Foto do responsável':'Evidência da inspeção')+'</h2><p>Capture a imagem agora, usando a câmera. Não são aceitos arquivos da fototeca.</p><video autoplay muted playsinline aria-label="Imagem ao vivo da câmera"></video><img hidden alt="Prévia da imagem capturada"><p class="camera-status" role="status" aria-live="polite">Solicitando acesso à câmera…</p><div class="camera-actions"><button type="button" data-camera="capture" disabled>Fotografar</button><button type="button" data-camera="confirm" hidden>Usar esta foto</button><button type="button" data-camera="retake" hidden>Tirar novamente</button><button type="button" data-camera="switch">Trocar câmera</button><button type="button" data-camera="retry" hidden>Tentar novamente</button><button type="button" data-camera="cancel">Cancelar</button></div>';
+   const dialog=document.createElement('dialog');dialog.className='live-camera';dialog.setAttribute('aria-labelledby','camera-title');dialog.innerHTML='<h2 id="camera-title">'+(person?'Foto do responsável':'Evidência da inspeção')+'</h2><p>Capture a imagem agora, usando a câmera.</p><video autoplay muted playsinline aria-label="Imagem ao vivo da câmera"></video><img hidden alt="Prévia da imagem capturada"><p class="camera-status" role="status" aria-live="polite">Solicitando acesso à câmera…</p><div class="camera-actions"><button type="button" data-camera="capture" disabled>Fotografar</button><button type="button" data-camera="confirm" hidden>Usar esta foto</button><button type="button" data-camera="retake" hidden>Tirar novamente</button><button type="button" data-camera="switch">Trocar câmera</button><button type="button" data-camera="retry" hidden>Tentar novamente</button><button type="button" data-camera="cancel">Cancelar</button></div>';
    document.body.append(dialog);const video=dialog.querySelector('video'),preview=dialog.querySelector('img'),status=dialog.querySelector('.camera-status'),button=n=>dialog.querySelector('[data-camera="'+n+'"]');let stream=null,frame=null,closed=false,generation=0,facing=person?'user':'environment';const previousFocus=document.activeElement;
    const stop=()=>{if(stream)stream.getTracks().forEach(t=>t.stop());stream=null;video.srcObject=null;};
    function finish(value){if(closed)return;closed=true;generation++;stop();document.removeEventListener('visibilitychange',onHidden);window.removeEventListener('pagehide',onLeave);dialog.close();dialog.remove();active=false;previousFocus?.focus?.();resolve(value);}
@@ -20,5 +20,22 @@ window.PRLiveCamera=(()=>{
    button('confirm').onclick=()=>{if(frame)finish(frame)};button('retake').onclick=start;button('retry').onclick=start;button('switch').onclick=()=>{facing=facing==='user'?'environment':'user';void start()};dialog.showModal();void start();
   });
  }
- return {take};
+ function fromLibrary({file,person=false}={}){
+  if(active)return Promise.reject(Error('Já existe uma foto aberta para confirmação.'));
+  if(!file||!file.type.startsWith('image/'))return Promise.reject(Error('Escolha uma foto da galeria.'));
+  if(file.size>15000000)return Promise.reject(Error('Escolha uma foto de até 15 MB.'));
+  if(typeof HTMLDialogElement==='undefined'||!HTMLDialogElement.prototype.showModal)return Promise.reject(Error('Atualize o navegador para confirmar a foto.'));
+  active=true;
+  return new Promise(resolve=>{
+   const dialog=document.createElement('dialog');dialog.className='live-camera';dialog.setAttribute('aria-labelledby','gallery-title');dialog.innerHTML='<h2 id="gallery-title">'+(person?'Foto do responsável':'Evidência da inspeção')+'</h2><p>Foto escolhida da galeria. Confira a imagem antes de confirmar.</p><img hidden alt="Prévia da foto escolhida da galeria"><p class="camera-status" role="status" aria-live="polite">Preparando a foto…</p><div class="camera-actions"><button type="button" data-gallery="confirm" disabled>Usar esta foto</button><button type="button" data-gallery="cancel">Cancelar</button></div>';
+   document.body.append(dialog);const preview=dialog.querySelector('img'),status=dialog.querySelector('.camera-status'),confirm=dialog.querySelector('[data-gallery="confirm"]'),previousFocus=document.activeElement,image=new Image();let frame=null,closed=false,url=URL.createObjectURL(file);
+   function finish(value){if(closed)return;closed=true;URL.revokeObjectURL(url);image.onload=image.onerror=null;image.src='';document.removeEventListener('visibilitychange',onHidden);window.removeEventListener('pagehide',onLeave);dialog.close();dialog.remove();active=false;previousFocus?.focus?.();resolve(value);}
+   const onLeave=()=>finish(null),onHidden=()=>{if(document.hidden)finish(null)};
+   document.addEventListener('visibilitychange',onHidden);window.addEventListener('pagehide',onLeave);dialog.addEventListener('cancel',e=>{e.preventDefault();finish(null)});dialog.querySelector('[data-gallery="cancel"]').onclick=()=>finish(null);confirm.onclick=()=>{if(frame)finish(frame)};
+   image.onload=()=>{if(closed)return;try{if(!image.naturalWidth||!image.naturalHeight)throw Error();const scale=Math.min(1,1400/Math.max(image.naturalWidth,image.naturalHeight)),canvas=document.createElement('canvas');canvas.width=Math.max(1,Math.round(image.naturalWidth*scale));canvas.height=Math.max(1,Math.round(image.naturalHeight*scale));const context=canvas.getContext('2d');context.fillStyle='#fff';context.fillRect(0,0,canvas.width,canvas.height);context.drawImage(image,0,0,canvas.width,canvas.height);frame={data:canvas.toDataURL('image/jpeg',.8),createdAt:new Date().toISOString(),captureMethod:'gallery'};preview.src=frame.data;preview.hidden=false;confirm.disabled=false;status.textContent='A foto só será registrada ao tocar em Usar esta foto.';}catch{status.textContent='Não foi possível preparar esta foto. Escolha outra imagem da galeria.';}finally{URL.revokeObjectURL(url);}};
+   image.onerror=()=>{if(!closed){URL.revokeObjectURL(url);status.textContent='Este navegador não conseguiu abrir a foto. Escolha outra imagem, como JPEG ou PNG.';}};
+   dialog.showModal();image.src=url;
+  });
+ }
+ return {take,fromLibrary};
 })();
